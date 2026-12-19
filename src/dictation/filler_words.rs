@@ -14,9 +14,10 @@
 //!
 //! French and "auto" dictations also lose French hesitations (#4194): "euh",
 //! "euhm", and their drawn-out forms such as "euuuh". "heu" and "heuh" only
-//! go when the dictation is French, since "Heu" is German for hay. Words
-//! like "heure", "heurt", and "eu" stay, as do "hum", "bah", "ben", and "eh",
-//! which carry meaning ("hum" is also English).
+//! go when the dictation is French, since "Heu" is German for hay. "hum",
+//! "hmm", "mmh", and "mmm" also go only then: "hum" is English, and "mm" is
+//! millimetres, so a plain "mm" always stays. Words like "heure", "heurt",
+//! and "eu" stay, as do "bah", "ben", and "eh", which carry meaning.
 
 const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "erm", "er", "ah"];
 
@@ -36,7 +37,8 @@ fn russian_applies_to(language: &str) -> bool {
 
 /// Whether a dictation in `language` loses French hesitations: French, or
 /// "auto" and no language. "euh" is not an English, German, or Portuguese
-/// word; "heu" is German (hay), so only [explicitly_french] dictations lose it.
+/// word; "heu" is German (hay) and "hum" English, so only
+/// [explicitly_french] dictations lose them.
 fn french_applies_to(language: &str) -> bool {
     super::spoken_formatting::reads(language, "fr")
 }
@@ -60,11 +62,11 @@ pub fn strip_if(transcript: &str, language: &str, enabled: bool) -> Option<Strin
     }
     let russian = russian_applies_to(language);
     let french = french_applies_to(language);
-    let with_heu = explicitly_french(language);
+    let explicit = explicitly_french(language);
     (russian || french).then(|| {
         apply_matching(transcript, |word| {
             (russian && is_russian_hesitation(word))
-                || (french && is_french_hesitation(word, with_heu))
+                || (french && is_french_hesitation(word, explicit))
         })
     })
 }
@@ -91,15 +93,17 @@ fn letter_runs(word: &[char]) -> Option<Vec<(char, usize)>> {
 
 /// Whether `word` is a French hesitation, lowercase or with only its first
 /// letter capitalised, any letter drawn out: "euh", "euhm", and, when
-/// `with_heu` (an explicitly French dictation), "heu" and "heuh".
-fn is_french_hesitation(word: &[char], with_heu: bool) -> bool {
+/// `explicit` (an explicitly French dictation), "heu", "heuh", "hum", "hmm",
+/// "mmh", and "mmm" (three "m" at least: "mm" is millimetres).
+fn is_french_hesitation(word: &[char], explicit: bool) -> bool {
     let Some(runs) = letter_runs(word) else {
         return false;
     };
     let shape: String = runs.iter().map(|(c, _)| *c).collect();
     match shape.as_str() {
         "euh" | "euhm" => true,
-        "heu" | "heuh" => with_heu,
+        "heu" | "heuh" | "hum" | "hm" | "mh" => explicit,
+        "m" => explicit && runs[0].1 >= 3,
         _ => false,
     }
 }
@@ -338,12 +342,15 @@ mod tests {
             ("Alors euuuh on y va", "Alors on y va"),
             ("Euhm, heuh, d'accord.", "D'accord."),
             ("Première ligne.\nEuh deuxième", "Première ligne.\nDeuxième"),
+            ("Hum, bah, ben, eh oui.", "Bah, ben, eh oui."),
+            ("Je crois, hmm, que oui.", "Je crois, que oui."),
+            ("Mmh... mmm, d'accord", "D'accord"),
         ] {
             assert_eq!(strip(heard), written, "{heard}");
         }
         for said in [
             "Il est quelle heure ? Il a eu un heurt.",
-            "Hum, bah, ben, eh oui.",
+            "Un trou de 5 mm, un humain, un humour.",
             "EUH reste en capitales.",
             "Um, it stays in French.",
         ] {
