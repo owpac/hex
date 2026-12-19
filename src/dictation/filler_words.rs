@@ -212,7 +212,7 @@ pub(crate) fn apply_matching(transcript: &str, is_filler: impl Fn(&[char]) -> bo
     out
 }
 
-fn joins_word(c: char) -> bool {
+pub(super) fn joins_word(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '\'' | '’')
 }
 
@@ -247,7 +247,7 @@ fn is_space(c: char) -> bool {
     c.is_whitespace() && c != '\n'
 }
 
-fn skip_spaces(chars: &[char], mut index: usize) -> usize {
+pub(super) fn skip_spaces(chars: &[char], mut index: usize) -> usize {
     while chars.get(index).is_some_and(|&c| is_space(c)) {
         index += 1;
     }

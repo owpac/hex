@@ -1303,10 +1303,15 @@ fn prepare_transcript(
     // Only English dictations drop English fillers: "er" and "um" are
     // ordinary words in other languages, and "auto" says nothing about the
     // language. Russian, French, and "auto" ones drop Russian and French
-    // hesitations instead ("heu" only in French: it is German for hay).
+    // hesitations instead ("heu", "hum", "hmm", and "mmm" only in French:
+    // "Heu" is German for hay, and "hum" is English).
     let unfilled =
         crate::dictation::filler_words::strip_if(transcript, language, labs.filler_words)
             .unwrap_or_else(|| transcript.to_owned());
+    // The same switch drops the repeated function words of French and
+    // English: stutters ("de de") and pause repeats ("une... Une").
+    let unfilled = crate::dictation::repeats::apply_if(&unfilled, language, labs.filler_words)
+        .unwrap_or(unfilled);
     crate::dictation::italian_cleanup::apply_if(
         &unfilled,
         language,
