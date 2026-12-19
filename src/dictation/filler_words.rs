@@ -11,6 +11,10 @@
 //! (#4190): "э", "эээ", "эм", "хм", "ммм", "аа", and their hyphenated forms
 //! such as "э-э-э" or "м-м". Only these Cyrillic shapes go, so "а", "ну", and
 //! "мм" (millimetres) stay, and so does a word written in capitals.
+//!
+//! French and "auto" dictations also lose French hesitation sounds: "euh",
+//! "euhm", "heu", and their drawn-out forms such as "euuuh". "hum", "bah",
+//! "ben", and "eh" stay: they carry meaning, and "hum" is an English word.
 
 const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "erm", "er", "ah"];
 
@@ -28,9 +32,17 @@ fn russian_applies_to(language: &str) -> bool {
     super::spoken_formatting::reads(language, "ru")
 }
 
+/// Whether a dictation in `language` loses French hesitations: French, or
+/// "auto" and no language. The shapes are sounds, never English, German, or
+/// Portuguese words.
+fn french_applies_to(language: &str) -> bool {
+    super::spoken_formatting::reads(language, "fr")
+}
+
 /// `transcript` without its filler words when the Labs switch is `enabled`
-/// and the dictation is English, or without its Russian hesitations when it
-/// is Russian or "auto"; `None` leaves the caller's text untouched.
+/// and the dictation is English, or without its Russian or French
+/// hesitations when it is Russian, French, or "auto"; `None` leaves the
+/// caller's text untouched.
 pub fn strip_if(transcript: &str, language: &str, enabled: bool) -> Option<String> {
     if !enabled {
         return None;
@@ -38,7 +50,32 @@ pub fn strip_if(transcript: &str, language: &str, enabled: bool) -> Option<Strin
     if applies_to(language) {
         return Some(apply(transcript));
     }
-    russian_applies_to(language).then(|| apply_matching(transcript, is_russian_hesitation))
+    let russian = russian_applies_to(language);
+    let french = french_applies_to(language);
+    (russian || french).then(|| {
+        apply_matching(transcript, |word| {
+            (russian && is_russian_hesitation(word)) || (french && is_french_hesitation(word))
+        })
+    })
+}
+
+/// Whether `word` is a French hesitation, lowercase or with only its first
+/// letter capitalised: e+u+h+ ("euh", "euuuh"), e+u+h+m+ ("euhm"), or
+/// h+e+u+h* ("heu", "heuh"). "heure" and "heurt" are other words.
+fn is_french_hesitation(word: &[char]) -> bool {
+    let Some((&first, rest)) = word.split_first() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic() || rest.iter().any(|c| !c.is_ascii_lowercase()) {
+        return false;
+    }
+    let mut shape = String::new();
+    for c in std::iter::once(first.to_ascii_lowercase()).chain(rest.iter().copied()) {
+        if !shape.ends_with(c) {
+            shape.push(c);
+        }
+    }
+    matches!(shape.as_str(), "euh" | "euhm" | "heu" | "heuh")
 }
 
 /// Whether `word` is a Russian hesitation, lowercase or with only its first
@@ -268,6 +305,49 @@ mod tests {
             strip_if("Um, please send the draft.", "auto", true).as_deref(),
             Some("Um, please send the draft.")
         );
+    }
+
+    #[test]
+    fn french_and_auto_dictations_lose_french_hesitations() {
+        for language in ["fr", "fr-FR", "fr_CA", "auto", ""] {
+            assert_eq!(
+                strip_if("Euh, on se voit mercredi.", language, true).as_deref(),
+                Some("On se voit mercredi."),
+                "{language:?}"
+            );
+        }
+        assert_eq!(strip_if("Euh, on se voit mercredi.", "fr", false), None);
+        assert_eq!(strip_if("Euh, on se voit mercredi.", "es", true), None);
+        assert_eq!(
+            strip_if("Euh, да.", "ru", true).as_deref(),
+            Some("Euh, да.")
+        );
+        assert_eq!(
+            strip_if("Эээ, euh, давай.", "auto", true).as_deref(),
+            Some("Давай.")
+        );
+        let strip = |text| strip_if(text, "fr", true).unwrap();
+        for (heard, written) in [
+            ("Je pense que, euh, c'est bon.", "Je pense que, c'est bon."),
+            ("Le bouton euh de suppression", "Le bouton de suppression"),
+            ("C'est, euh... compliqué.", "C'est, compliqué."),
+            ("Euhm, d'accord.", "D'accord."),
+            ("Heu, euuuh, voilà", "Voilà"),
+            ("Ça marche, euh.", "Ça marche."),
+            ("Euh...", ""),
+            ("Première ligne.\nEuh deuxième", "Première ligne.\nDeuxième"),
+        ] {
+            assert_eq!(strip(heard), written, "{heard}");
+        }
+        for said in [
+            "Il est quelle heure ?",
+            "Un heurt, une heuristique.",
+            "Bah, ben, hum, eh bien.",
+            "EUH en capitales",
+            "Um, ça reste en français.",
+        ] {
+            assert_eq!(strip(said), said);
+        }
     }
 
     #[test]
